@@ -1,0 +1,33 @@
+{
+ "name": "فريق المساعدين — فريق AI على طلب واحد",
+ "short_name": "الفريق",
+ "description": "فريق مساعدين على طلب واحد… وخطة واحدة. جروب شات فيه مساعدين متخصصين — كلهم بيشوفوا طلبك، كل واحد يرد من زاويته، وفي الآخر خطة واحدة.",
+ "lang": "ar",
+ "dir": "rtl",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "portrait",
+ "background_color": "#0a1622",
+ "theme_color": "#0a1622",
+ "icons": [
+  {
+   "src": "../icons/ai-team-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "../icons/ai-team-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "../icons/ai-team-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
