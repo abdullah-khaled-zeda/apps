@@ -1,0 +1,33 @@
+{
+ "name": "خط التشغيل — من صورة لخطة تشغيل",
+ "short_name": "خط التشغيل",
+ "description": "من صورة القطعة… لخطة تشغيل كاملة. فريزة CNC، واير كت، مخرطة، ليزر، دريل — بالترتيب والمعلمات والوقت والتكلفة.",
+ "lang": "ar",
+ "dir": "rtl",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "portrait",
+ "background_color": "#0b0f14",
+ "theme_color": "#0b0f14",
+ "icons": [
+  {
+   "src": "../icons/tashgheel-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "../icons/tashgheel-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "../icons/tashgheel-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
