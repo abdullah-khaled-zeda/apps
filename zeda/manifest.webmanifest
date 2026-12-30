@@ -1,0 +1,33 @@
+{
+ "name": "زيدا — نظام إدارة ومحاسبة",
+ "short_name": "زيدا",
+ "description": "نظام إدارة ومحاسبة لكل الأنشطة. مخزون وخامات، فواتير وتحصيل، خزينة وحسابات وقيود، حضور ومرتبات، وصلاحيات لكل موظف — بالعربي، من الموبايل أو الكمبيوتر.",
+ "lang": "ar",
+ "dir": "rtl",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "portrait",
+ "background_color": "#08110f",
+ "theme_color": "#08110f",
+ "icons": [
+  {
+   "src": "../icons/zeda-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "../icons/zeda-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "../icons/zeda-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
