@@ -267,8 +267,7 @@ details[open] summary::before { content: "▾"; color: var(--accent); }
         <div class="field">
           <label><span>صيغة ملف DXF</span></label>
           <select id="dxfVer">
-            <option value="r12">أوتوكاد R12 (الأنسب لبرامج الليزر)</option>
-            <option value="2000">أوتوكاد 2000</option>
+            <option value="r12">أوتوكاد R12 (AC1009) — يفتح على 2021 وما بعده</option>
           </select>
         </div>
         <div class="field">
@@ -640,84 +639,80 @@ const num = (v) => (Math.round(v * 1000) / 1000);
 /* ------------------------- DXF ------------------------- */
 /* polys: [{pts:[[x,y],...], closed:bool}] — الوحدات مليمتر */
 function dxfDocument(polys, opts) {
+  /* نفس بنية كاتب DXF بتاع صفحة «رسمة» (اللي بتفتح على أوتوكاد 2021 عند المستخدم) بالحرف:
+     HEADER ($ACADVER AC1009 + وحدات) ثم TABLES (LTYPE + LAYER) ثم ENTITIES
+     (POLYLINE/VERTEX/SEQEND) ثم EOF. أربع منازل عشرية. مفيش أي سكشن إضافي. */
   opts = opts || {};
-  const version = opts.version || "2000";
-  const layer = opts.layer || "TEXT";
-  const r2000 = version !== "r12";
-  const f = (n) => {
-    let s = (Math.round(n * 1000) / 1000).toFixed(3);
-    if (s === "-0.000") s = "0.000";
-    return s;
+  const layer = String(opts.layer || "OUTLINE").replace(/[^\x20-\x7E]/g, "") || "OUTLINE";
+  const f = function (v) {
+    if (!isFinite(v)) v = 0;
+    const s = Number(v).toFixed(4);
+    return s === "-0.0000" ? "0.0000" : s;
   };
-  let xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (let i = 0; i < polys.length; i++) {
-    const pts = polys[i].pts;
+    const pts = polys[i].pts || [];
     for (let j = 0; j < pts.length; j++) {
-      const q = pts[j];
-      if (q[0] < xmin) xmin = q[0];
-      if (q[0] > xmax) xmax = q[0];
-      if (q[1] < ymin) ymin = q[1];
-      if (q[1] > ymax) ymax = q[1];
+      const p = pts[j];
+      if (!isFinite(p[0]) || !isFinite(p[1])) continue;
+      if (p[0] < minX) minX = p[0];
+      if (p[0] > maxX) maxX = p[0];
+      if (p[1] < minY) minY = p[1];
+      if (p[1] > maxY) maxY = p[1];
     }
   }
-  if (!isFinite(xmin)) { xmin = ymin = 0; xmax = ymax = 0; }
-  const out = [];
-  const w = function () { for (let i = 0; i < arguments.length; i++) out.push(String(arguments[i])); };
-  const H = { next: 0x30 };
-  const hnd = function () { return (H.next++).toString(16).toUpperCase(); };
+  if (!isFinite(minX)) { minX = minY = maxX = maxY = 0; }
+  const L = [];
+  const push = function () { for (let i = 0; i < arguments.length; i++) L.push(String(arguments[i])); };
 
-  if (r2000) {
-    w(0, "SECTION", 2, "HEADER",
-      9, "$ACADVER", 1, "AC1015",
-      9, "$INSUNITS", 70, 4,
-      9, "$MEASUREMENT", 70, 1,
-      9, "$EXTMIN", 10, f(xmin), 20, f(ymin), 30, "0.0",
-      9, "$EXTMAX", 10, f(xmax), 20, f(ymax), 30, "0.0",
-      9, "$HANDSEED", 5, "FFFF",
-      0, "ENDSEC");
-    w(0, "SECTION", 2, "TABLES",
-      0, "TABLE", 2, "LTYPE", 5, hnd(), 100, "AcDbSymbolTable", 70, 1,
-      0, "LTYPE", 5, hnd(), 100, "AcDbSymbolTableRecord", 100, "AcDbLinetypeTableRecord",
-      2, "CONTINUOUS", 70, 0, 3, "Solid line", 72, 65, 73, 0, 40, "0.0",
-      0, "ENDTAB",
-      0, "TABLE", 2, "LAYER", 5, hnd(), 100, "AcDbSymbolTable", 70, 1,
-      0, "LAYER", 5, hnd(), 100, "AcDbSymbolTableRecord", 100, "AcDbLayerTableRecord",
-      2, layer, 70, 0, 62, 7, 6, "CONTINUOUS",
-      0, "ENDTAB",
-      0, "ENDSEC");
-  } else {
-    w(0, "SECTION", 2, "HEADER",
-      9, "$ACADVER", 1, "AC1009",
-      9, "$EXTMIN", 10, f(xmin), 20, f(ymin), 30, "0.0",
-      9, "$EXTMAX", 10, f(xmax), 20, f(ymax), 30, "0.0",
-      0, "ENDSEC");
-    w(0, "SECTION", 2, "TABLES",
-      0, "TABLE", 2, "LTYPE", 70, 1,
-      0, "LTYPE", 2, "CONTINUOUS", 70, 0, 3, "Solid line", 72, 65, 73, 0, 40, "0.0",
-      0, "ENDTAB",
-      0, "TABLE", 2, "LAYER", 70, 1,
-      0, "LAYER", 2, layer, 70, 0, 62, 7, 6, "CONTINUOUS",
-      0, "ENDTAB",
-      0, "ENDSEC");
-  }
-  w(0, "SECTION", 2, "ENTITIES");
+  // HEADER
+  push("0", "SECTION", "2", "HEADER");
+  push("9", "$ACADVER", "1", "AC1009");
+  push("9", "$INSUNITS", "70", "4");
+  push("9", "$MEASUREMENT", "70", "1");
+  push("9", "$LUNITS", "70", "2");
+  push("9", "$LUPREC", "70", "4");
+  push("9", "$EXTMIN", "10", f(minX), "20", f(minY), "30", "0.0000");
+  push("9", "$EXTMAX", "10", f(maxX), "20", f(maxY), "30", "0.0000");
+  push("0", "ENDSEC");
+
+  // TABLES
+  push("0", "SECTION", "2", "TABLES");
+  push("0", "TABLE", "2", "LTYPE", "70", "1");
+  push("0", "LTYPE", "2", "CONTINUOUS", "70", "64", "3", "Solid line", "72", "65", "73", "0", "40", "0.0");
+  push("0", "ENDTAB");
+  push("0", "TABLE", "2", "LAYER", "70", "1");
+  push("0", "LAYER", "2", layer, "70", "0", "62", "7", "6", "CONTINUOUS");
+  push("0", "ENDTAB");
+  push("0", "ENDSEC");
+
+  // ENTITIES
+  push("0", "SECTION", "2", "ENTITIES");
   for (let i = 0; i < polys.length; i++) {
-    const p = polys[i];
-    const pts = p.pts;
-    if (!pts || pts.length < 2) continue;
-    if (r2000) {
-      w(0, "LWPOLYLINE", 5, hnd(),
-        100, "AcDbEntity", 8, layer,
-        100, "AcDbPolyline", 90, pts.length, 70, p.closed ? 1 : 0, 43, "0.0");
-      for (let j = 0; j < pts.length; j++) w(10, f(pts[j][0]), 20, f(pts[j][1]));
-    } else {
-      w(0, "POLYLINE", 8, layer, 66, 1, 70, p.closed ? 1 : 0, 10, "0.0", 20, "0.0", 30, "0.0");
-      for (let j = 0; j < pts.length; j++) w(0, "VERTEX", 8, layer, 10, f(pts[j][0]), 20, f(pts[j][1]), 30, "0.0");
-      w(0, "SEQEND", 8, layer);
+    const pl = polys[i];
+    const pts = [];
+    const src = pl.pts || [];
+    for (let j = 0; j < src.length; j++) {
+      if (!isFinite(src[j][0]) || !isFinite(src[j][1])) continue;
+      const q = [src[j][0], src[j][1]];
+      if (pts.length) {
+        const last = pts[pts.length - 1];
+        if (Math.abs(last[0] - q[0]) < 1e-9 && Math.abs(last[1] - q[1]) < 1e-9) continue;
+      }
+      pts.push(q);
     }
+    if (pl.closed && pts.length > 2) {
+      const a = pts[0], b = pts[pts.length - 1];
+      if (Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9) pts.pop();
+    }
+    if (pts.length < 2) continue;
+    push("0", "POLYLINE", "8", layer, "66", "1", "70", pl.closed ? "1" : "0");
+    push("10", "0.0000", "20", "0.0000", "30", "0.0000");
+    for (let j = 0; j < pts.length; j++) push("0", "VERTEX", "8", layer, "10", f(pts[j][0]), "20", f(pts[j][1]), "30", "0.0000");
+    push("0", "SEQEND", "8", layer);
   }
-  w(0, "ENDSEC", 0, "EOF");
-  return out.join("\n") + "\n";
+  push("0", "ENDSEC", "0", "EOF");
+  return L.join("\n") + "\n";
 }
 
 /* ------------------------- استخراج الكونتورات (marching squares) ------------------------- */
@@ -1716,15 +1711,37 @@ function stamp() {
   return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes());
 }
 function download(name, content, mime) {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.rel = "noopener";
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 2000);
+  // نوع «تنزيل» عام: بيمنع كروم (خصوصًا على أندرويد) إنه يفتح الملف في تاب بدل ما ينزّله
+  const type = (mime === "application/dxf" || mime === "image/svg+xml") ? "application/octet-stream" : (mime || "application/octet-stream");
+  let clicked = false;
+  try {
+    const blob = new Blob([content], { type: type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.rel = "noopener";
+    a.removeAttribute("target");
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    clicked = true;
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 4000);
+  } catch (e) { clicked = false; }
+  if (!clicked) {
+    // بديل مضمون لو الـblob اتفتح في تاب: رابط data مع download
+    try {
+      const a2 = document.createElement("a");
+      a2.href = "data:" + type + ";charset=utf-8," + encodeURIComponent(content);
+      a2.download = name;
+      a2.rel = "noopener";
+      a2.removeAttribute("target");
+      a2.style.display = "none";
+      document.body.appendChild(a2);
+      a2.click();
+      setTimeout(function () { a2.remove(); }, 4000);
+    } catch (e2) { toast("المتصفح منع التنزيل — جرّب متصفح تاني أو الكمبيوتر."); }
+  }
 }
 
 function doDxf() {
