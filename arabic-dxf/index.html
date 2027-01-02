@@ -216,15 +216,34 @@ details[open] summary::before { content: "▾"; color: var(--accent); }
 
   <section class="card">
     <h2><span class="n">٤</span> المقاس</h2>
-    <div class="grid2">
-      <div class="field">
-        <label><span>ارتفاع الحرف</span></label>
-        <div class="sizebox"><input type="number" id="inSize" inputmode="decimal" min="2" max="500" step="1"><span>مم</span></div>
+    <div class="seg" id="sizeModeSeg" style="margin-bottom:10px">
+      <button data-v="height" class="on">ارتفاع الرسمة</button>
+      <button data-v="total">مقاس كلي (عرض × ارتفاع)</button>
+    </div>
+    <div id="boxHeight">
+      <div class="grid2">
+        <div class="field">
+          <label><span>ارتفاع الرسمة (من أعلى نقطة لأوطى نقطة)</span></label>
+          <div class="sizebox"><input type="number" id="inSize" inputmode="decimal" min="1" max="500" step="1"><span>مم</span></div>
+        </div>
+        <div class="field">
+          <label><span>عرض الحرف</span></label>
+          <div class="sizebox"><input type="number" id="inWidth" inputmode="decimal" min="20" max="300" step="5"><span>٪</span></div>
+        </div>
       </div>
-      <div class="field">
-        <label><span>عرض الحرف</span></label>
-        <div class="sizebox"><input type="number" id="inWidth" inputmode="decimal" min="20" max="300" step="5"><span>٪</span></div>
+    </div>
+    <div id="boxTotal" style="display:none">
+      <div class="grid2">
+        <div class="field">
+          <label><span>العرض الكلي</span></label>
+          <div class="sizebox"><input type="number" id="inTotalW" inputmode="decimal" min="2" max="2000" step="1"><span>مم</span></div>
+        </div>
+        <div class="field">
+          <label><span>الارتفاع الكلي</span></label>
+          <div class="sizebox"><input type="number" id="inTotalH" inputmode="decimal" min="2" max="2000" step="1"><span>مم</span></div>
+        </div>
       </div>
+      <p class="note">يتظبط النص داخل المقاس ده بنفس النسب ومن غير تشويه، ويتوسّط لو المقاس مش متناسب. المقاس الفعلي بيظهر تحت المعاينة.</p>
     </div>
     <div class="field" style="margin-top:10px">
       <label><span>دقة المنحنى (تقليل النقاط)</span><b id="simpNow">0.05 مم</b></label>
@@ -1202,6 +1221,9 @@ const S = {
   mode: "outline",
   font: "amiri",
   sizeMm: 20,
+  sizeMode: "height",
+  totalW: 20,
+  totalH: 5,
   widthPct: 100,
   letterMm: 0,
   lineMm: 30,
@@ -1251,11 +1273,16 @@ function masarInit() {
 function svgMarkup(g, opts) {
   opts = opts || {};
   const pad = Math.max(1.5, Math.min(g.heightMm, g.widthMm) * 0.06);
-  const w = g.widthMm + pad * 2, h = g.heightMm + pad * 2;
+  const boxW = g.boxW || g.widthMm, boxH = g.boxH || g.heightMm;
+  const w = boxW + pad * 2, h = boxH + pad * 2;
   const sw = Math.max(0.12, Math.max(w, h) / 520);
   const X = (x) => pad + x;
   const Y = (y) => h - pad - y;
   let s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="xMidYMid meet" class="pv">';
+  if (g.boxW) {
+    s += '<rect x="' + X(0) + '" y="' + Y(g.boxH) + '" width="' + g.boxW + '" height="' + g.boxH +
+      '" fill="none" stroke="rgba(147,160,180,.45)" stroke-width="1.2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>';
+  }
   if (opts.grid) {
     s += '<defs><pattern id="g10" width="10" height="10" patternUnits="userSpaceOnUse">' +
       '<path d="M10 0H0V10" fill="none" stroke="rgba(147,160,180,.22)" stroke-width="' + sw * 0.7 + '"/></pattern></defs>';
@@ -1288,6 +1315,26 @@ function svgMarkup(g, opts) {
   return s;
 }
 
+function scaleGeom(g, f) {
+  if (!g || !isFinite(f) || f <= 0) return g;
+  for (let i = 0; i < g.polys.length; i++) {
+    const pts = g.polys[i].pts;
+    for (let j = 0; j < pts.length; j++) { pts[j][0] *= f; pts[j][1] *= f; }
+  }
+  g.widthMm *= f; g.heightMm *= f;
+  return g;
+}
+function centerInBox(g, W, H) {
+  const b = bboxOf(g.polys);
+  const dx = (W - b.w) / 2 - b.x0;
+  const dy = (H - b.h) / 2 - b.y0;
+  for (let i = 0; i < g.polys.length; i++) {
+    const pts = g.polys[i].pts;
+    for (let j = 0; j < pts.length; j++) { pts[j][0] += dx; pts[j][1] += dy; }
+  }
+  return g;
+}
+
 function mirrorGeom(g) {
   if (!g || !g.polys.length) return g;
   const b = bboxOf(g.polys);
@@ -1306,7 +1353,8 @@ function renderPreview(g) {
   const stage = $("#pvBox");
   if (!g || !g.polys.length) { stage.innerHTML = '<div class="empty">اكتب نصًا لعرض المعاينة</div>'; return; }
   stage.innerHTML = svgMarkup(g, { grid: S.grid, fill: S.fill });
-  $("#dims").textContent = "العرض " + g.widthMm.toFixed(1) + " مم × الارتفاع " + g.heightMm.toFixed(1) + " مم";
+  $("#dims").textContent = "العرض " + g.widthMm.toFixed(2) + " مم × الارتفاع " + g.heightMm.toFixed(2) + " مم" +
+    (g.boxW ? " (داخل إطار " + g.boxW + " × " + g.boxH + " مم)" : "");
 }
 
 function renderStats(g) {
@@ -1371,6 +1419,16 @@ async function recompute() {
       if (!f || !f.css) { S.mode = "stroke"; return recompute(); }
       opt.css = f.css;
       g = await outlineGeometry(text, opt);
+    }
+    // المقاس: الارتفاع الحقيقي للرسمة أو المقاس الكلي
+    if (S.sizeMode === "total") {
+      const f = Math.min(S.totalW / Math.max(0.01, g.widthMm), S.totalH / Math.max(0.01, g.heightMm));
+      scaleGeom(g, f);
+      centerInBox(g, S.totalW, S.totalH);
+      g.boxW = S.totalW; g.boxH = S.totalH;
+    } else {
+      scaleGeom(g, S.sizeMm / Math.max(0.01, g.heightMm));
+      normalizeToOrigin(g.polys);
     }
     if (S.mirror) mirrorGeom(g);
     geom = g;
@@ -1522,6 +1580,11 @@ function syncControls() {
   $("#inText").value = S.text;
   $$("#modeSeg button").forEach(function (b) { b.classList.toggle("on", b.dataset.v === S.mode); });
   $("#inSize").value = S.sizeMm;
+  if ($("#inTotalW")) $("#inTotalW").value = S.totalW;
+  if ($("#inTotalH")) $("#inTotalH").value = S.totalH;
+  $$("#sizeModeSeg button").forEach(function (b) { b.classList.toggle("on", b.dataset.v === S.sizeMode); });
+  if ($("#boxHeight")) $("#boxHeight").style.display = S.sizeMode === "height" ? "" : "none";
+  if ($("#boxTotal")) $("#boxTotal").style.display = S.sizeMode === "total" ? "" : "none";
   $("#inWidth").value = S.widthPct;
   $("#inLetter").value = S.letterMm;
   $("#inLine").value = Math.round(S.lineMm * 10) / 10;
@@ -1581,6 +1644,7 @@ function wire() {
     schedule();
   });
   const onNum = function (id, key, min, max, after) {
+    if (!$(id)) return;
     $(id).addEventListener("input", function (e) {
       const v = parseFloat(e.target.value);
       if (!isFinite(v)) return;
@@ -1593,7 +1657,15 @@ function wire() {
       schedule();
     });
   };
-  onNum("#inSize", "sizeMm", 2, 500);
+  onNum("#inSize", "sizeMm", 1, 500);
+  onNum("#inTotalW", "totalW", 2, 2000);
+  onNum("#inTotalH", "totalH", 2, 2000);
+  $$("#sizeModeSeg button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      S.sizeMode = b.dataset.v;
+      saveState(); syncControls(); schedule();
+    });
+  });
   onNum("#inWidth", "widthPct", 20, 300);
   onNum("#inLetter", "letterMm", -5, 50);
   $("#inLine").addEventListener("input", function (e) {
