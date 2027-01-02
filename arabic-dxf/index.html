@@ -233,9 +233,11 @@ details[open] summary::before { content: "▾"; color: var(--accent); }
       </div>
     </div>
     <div id="boxTotal" style="display:none">
-      <div class="seg" id="fitSeg" style="margin-bottom:10px">
-        <button data-v="stretch" class="on">امطط على المقاس بالظبط</button>
+      <div class="seg" id="fitSeg" style="margin-bottom:10px;flex-wrap:wrap">
+        <button data-v="heightcompress" class="on">ارتفاع كامل + ضغط أفقي</button>
         <button data-v="keep">حافظ على النسبة</button>
+        <button data-v="stretch">امطط على المقاس</button>
+        <button data-v="track">املأ المقاس بالمسافات</button>
       </div>
       <div class="grid2">
         <div class="field">
@@ -247,7 +249,7 @@ details[open] summary::before { content: "▾"; color: var(--accent); }
           <div class="sizebox"><input type="number" id="inTotalH" inputmode="decimal" min="2" max="2000" step="1"><span>مم</span></div>
         </div>
       </div>
-      <p class="note">«امطط على المقاس بالظبط» = العرض والارتفاع يطلعوا زي ما كتبت بالظبط (١٣×٤ = ١٣.٠٠ × ٤.٠٠) حتى لو النص اتشد شوية. «حافظ على النسبة» = النص يفضل بنسبه ويتوسّط جوه المقاس.</p>
+      <p class="note">«ارتفاع كامل + ضغط أفقي» = الارتفاع ياخد الإطار كله بالظبط، والعرض يتضغط أفقيًا لو أعرض من الإطار (زي الختم) — مش بيشد العرض أبدًا. «حافظ على النسبة» = النص بنسبه ويتوسّط. «امطط» = شد للمقاس بالظبط على المحورين. «املأ المقاس بالمسافات» = الارتفاع كامل والفرق يتوزّع على المسافات.</p>
     </div>
     <div class="field" style="margin-top:10px">
       <label><span>دقة المنحنى (تقليل النقاط)</span><b id="simpNow">0.05 مم</b></label>
@@ -1398,7 +1400,7 @@ const S = {
   font: "amiri",
   sizeMm: 20,
   sizeMode: "height",
-  fitMode: "stretch",
+  fitMode: "heightcompress",
   totalW: 20,
   totalH: 5,
   widthPct: 100,
@@ -1540,7 +1542,9 @@ function renderPreview(g) {
   if (!g || !g.polys.length) { stage.innerHTML = '<div class="empty">اكتب نصًا لعرض المعاينة</div>'; return; }
   stage.innerHTML = svgMarkup(g, { grid: S.grid, fill: S.fill });
   $("#dims").textContent = "العرض " + g.widthMm.toFixed(2) + " مم × الارتفاع " + g.heightMm.toFixed(2) + " مم" +
-    (g.boxW ? " (داخل إطار " + g.boxW + " × " + g.boxH + " مم)" : "");
+    (g.boxW ? " (داخل إطار " + g.boxW + " × " + g.boxH + " مم)" : "") +
+    (g.trackMm != null ? " · مسافات " + g.trackMm.toFixed(2) + " مم" + (g.trackCapped ? " (سقف)" : "") : "") +
+    (g.compressPct ? " · ضغط " + g.compressPct + "٪" : "");
 }
 
 function renderStats(g) {
@@ -1596,22 +1600,74 @@ async function recompute() {
       hershey: HERSHEY,
       naqsh: (S.font === "naqsh") ? NAQSH : null
     };
-    let g;
-    if (S.mode === "stroke") {
-      if (!MASAR) throw new Error("خط الخط الواحد لم يُحمَّل");
-      g = strokeGeometry(text, opt);
-    } else {
-      const f = FONTS.filter(function (x) { return x.id === S.font; })[0];
-      if (!f || !f.css) { S.mode = "stroke"; return recompute(); }
-      opt.css = f.css;
-      g = await outlineGeometry(text, opt);
+    let fnt = null;
+    if (S.mode !== "stroke") {
+      fnt = FONTS.filter(function (x) { return x.id === S.font; })[0];
+      if (!fnt || !fnt.css) { S.mode = "stroke"; return recompute(); }
+      opt.css = fnt.css;
+    } else if (!MASAR) {
+      throw new Error("خط الخط الواحد لم يُحمَّل");
     }
+    const buildGeo = async function (spacingMm) {
+      const o2 = Object.assign({}, opt, { letterSpacingMm: spacingMm });
+      if (S.mode === "stroke") return strokeGeometry(text, o2);
+      return await outlineGeometry(text, o2);
+    };
+    let g = await buildGeo(S.letterMm);
     // المرايا قبل المقاس، عشان التوسيط في الإطار يتم على الشكل النهائي
     if (S.mirror) mirrorGeom(g);
     // المقاس: الارتفاع الحقيقي للرسمة أو المقاس الكلي
     if (S.sizeMode === "total") {
       const W = Number(S.totalW) || 0, H = Number(S.totalH) || 0;
-      if (S.fitMode === "keep") {
+      if (S.fitMode === "heightcompress") {
+        // الارتفاع = ارتفاع الإطار بالظبط، والعرض يتضغط أفقيًا لو أعرض من الإطار (زي الختم)
+        const f = H / Math.max(0.01, g.heightMm);
+        scaleGeom(g, f);                       // نسبة موحّدة: الشكل الطبيعي بارتفاع الإطار
+        const wNow = g.widthMm;
+        if (wNow > W) {
+          const cx = W / wNow;                 // ضغط أفقي فقط
+          scaleGeomXY(g, cx, 1);
+          g.compressPct = Math.round((1 - cx) * 100);
+        } else {
+          g.compressPct = 0;                   // أضيق من الإطار → نسيبه بنسبه ونتوسّط
+        }
+      } else if (S.fitMode === "track") {
+        /* ١) الارتفاع بالظبط بنسبة موحّدة (شكل الحرف طبيعي، مفيش شد)
+           ٢) الفرق في العرض بيتوزّع على المسافات بين الحروف (بنحسب الميل بالقياس الفعلي) */
+        const s0 = S.letterMm;
+        const h0 = Math.max(0.01, g.heightMm);
+        const f0 = H / h0;                     // معامل التحويل للمقاس النهائي
+        const w0 = g.widthMm;
+        const probe = s0 + Math.max(0.5, 0.05 * opt.sizeMm);
+        const gp = await buildGeo(probe);
+        const slope = (gp.widthMm - w0) / (probe - s0);   // مم عرض لكل مم مسافة
+        const capFinal = 0.35 * H;             // سقف المسافة النهائية = ٣٥٪ من الارتفاع
+        let sp = s0, capped = false;
+        if (Math.abs(slope) > 1e-4) {
+          sp = s0 + ((W / f0) - w0) / slope;
+          const capDraw = capFinal / f0;
+          if (sp > s0 + capDraw) { sp = s0 + capDraw; capped = true; }
+          if (sp < s0 - capDraw) { sp = s0 - capDraw; capped = true; }
+          g = await buildGeo(sp);
+          // تصحيح خطوة واحدة لو باقي فرق
+          const f1 = H / Math.max(0.01, g.heightMm);
+          const err1 = W - g.widthMm * f1;
+          if (!capped && Math.abs(err1) > 0.02 && Math.abs(slope) > 1e-4) {
+            sp = sp + err1 / (slope * f1);
+            const capDraw2 = capFinal / f1;
+            if (sp > s0 + capDraw2) { sp = s0 + capDraw2; capped = true; }
+            if (sp < s0 - capDraw2) { sp = s0 - capDraw2; capped = true; }
+            g = await buildGeo(sp);
+          }
+        } else {
+          capped = true;                       // الخط مش بيقبل مسافات (نص عربي متصل) → نوسّط بس
+          g = await buildGeo(s0);
+        }
+        scaleGeom(g, H / Math.max(0.01, g.heightMm));
+        const fFin = H / Math.max(0.01, h0);
+        g.trackMm = (sp - s0) * (H / Math.max(0.01, g.heightMm));
+        g.trackCapped = capped;
+      } else if (S.fitMode === "keep") {
         const f = Math.min(W / Math.max(0.01, g.widthMm), H / Math.max(0.01, g.heightMm));
         scaleGeom(g, f);
       } else {
