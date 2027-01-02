@@ -233,6 +233,10 @@ details[open] summary::before { content: "▾"; color: var(--accent); }
       </div>
     </div>
     <div id="boxTotal" style="display:none">
+      <div class="seg" id="fitSeg" style="margin-bottom:10px">
+        <button data-v="stretch" class="on">امطط على المقاس بالظبط</button>
+        <button data-v="keep">حافظ على النسبة</button>
+      </div>
       <div class="grid2">
         <div class="field">
           <label><span>العرض الكلي</span></label>
@@ -243,7 +247,7 @@ details[open] summary::before { content: "▾"; color: var(--accent); }
           <div class="sizebox"><input type="number" id="inTotalH" inputmode="decimal" min="2" max="2000" step="1"><span>مم</span></div>
         </div>
       </div>
-      <p class="note">يتظبط النص داخل المقاس ده بنفس النسب ومن غير تشويه، ويتوسّط لو المقاس مش متناسب. المقاس الفعلي بيظهر تحت المعاينة.</p>
+      <p class="note">«امطط على المقاس بالظبط» = العرض والارتفاع يطلعوا زي ما كتبت بالظبط (١٣×٤ = ١٣.٠٠ × ٤.٠٠) حتى لو النص اتشد شوية. «حافظ على النسبة» = النص يفضل بنسبه ويتوسّط جوه المقاس.</p>
     </div>
     <div class="field" style="margin-top:10px">
       <label><span>دقة المنحنى (تقليل النقاط)</span><b id="simpNow">0.05 مم</b></label>
@@ -1394,6 +1398,7 @@ const S = {
   font: "amiri",
   sizeMm: 20,
   sizeMode: "height",
+  fitMode: "stretch",
   totalW: 20,
   totalH: 5,
   widthPct: 100,
@@ -1496,6 +1501,15 @@ function scaleGeom(g, f) {
   g.widthMm *= f; g.heightMm *= f;
   return g;
 }
+function scaleGeomXY(g, sx, sy) {
+  if (!g || !isFinite(sx) || !isFinite(sy) || sx <= 0 || sy <= 0) return g;
+  for (let i = 0; i < g.polys.length; i++) {
+    const pts = g.polys[i].pts;
+    for (let j = 0; j < pts.length; j++) { pts[j][0] *= sx; pts[j][1] *= sy; }
+  }
+  g.widthMm *= sx; g.heightMm *= sy;
+  return g;
+}
 function centerInBox(g, W, H) {
   const b = bboxOf(g.polys);
   const dx = (W - b.w) / 2 - b.x0;
@@ -1596,10 +1610,18 @@ async function recompute() {
     if (S.mirror) mirrorGeom(g);
     // المقاس: الارتفاع الحقيقي للرسمة أو المقاس الكلي
     if (S.sizeMode === "total") {
-      const f = Math.min(S.totalW / Math.max(0.01, g.widthMm), S.totalH / Math.max(0.01, g.heightMm));
-      scaleGeom(g, f);
-      centerInBox(g, S.totalW, S.totalH);
-      g.boxW = S.totalW; g.boxH = S.totalH;
+      const W = Number(S.totalW) || 0, H = Number(S.totalH) || 0;
+      if (S.fitMode === "keep") {
+        const f = Math.min(W / Math.max(0.01, g.widthMm), H / Math.max(0.01, g.heightMm));
+        scaleGeom(g, f);
+      } else {
+        // مطّ على المحورين باستقلال عشان يوصل للمقاس بالظبط
+        scaleGeomXY(g, W / Math.max(0.01, g.widthMm), H / Math.max(0.01, g.heightMm));
+      }
+      centerInBox(g, W, H);
+      const bb = bboxOf(g.polys);
+      g.widthMm = bb.w; g.heightMm = bb.h;
+      g.boxW = W; g.boxH = H;
     } else {
       scaleGeom(g, S.sizeMm / Math.max(0.01, g.heightMm));
       normalizeToOrigin(g.polys);
@@ -1778,6 +1800,7 @@ function syncControls() {
   if ($("#inTotalW")) $("#inTotalW").value = S.totalW;
   if ($("#inTotalH")) $("#inTotalH").value = S.totalH;
   $$("#sizeModeSeg button").forEach(function (b) { b.classList.toggle("on", b.dataset.v === S.sizeMode); });
+  if ($("#fitSeg")) $$("#fitSeg button").forEach(function (b) { b.classList.toggle("on", b.dataset.v === S.fitMode); });
   if ($("#boxHeight")) $("#boxHeight").style.display = S.sizeMode === "height" ? "" : "none";
   if ($("#boxTotal")) $("#boxTotal").style.display = S.sizeMode === "total" ? "" : "none";
   $("#inWidth").value = S.widthPct;
@@ -1858,6 +1881,12 @@ function wire() {
   $$("#sizeModeSeg button").forEach(function (b) {
     b.addEventListener("click", function () {
       S.sizeMode = b.dataset.v;
+      saveState(); syncControls(); schedule();
+    });
+  });
+  if ($("#fitSeg")) $$("#fitSeg button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      S.fitMode = b.dataset.v;
       saveState(); syncControls(); schedule();
     });
   });
