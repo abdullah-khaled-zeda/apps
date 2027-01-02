@@ -199,6 +199,14 @@ details[open] summary::before { content: "▾"; color: var(--accent); }
       <button data-v="stroke" class="on">خط واحد (نقش)</button>
       <button data-v="outline">حدود الحرف (تفريغ)</button>
     </div>
+    <div id="edgeBox" style="display:none;margin-top:10px">
+      <label style="display:block;font-size:12.5px;color:var(--dim);margin-bottom:6px">أي حدود تُرسم؟</label>
+      <div class="seg" id="edgeSeg">
+        <button data-v="outer">الحد الخارجي فقط</button>
+        <button data-v="both" class="on">الخارجي والداخلي</button>
+      </div>
+      <p class="note" id="edgeNote">الحد الخارجي فقط: كونتور واحد لكل حرف بدون الحفر الداخلية (جوه ع، ه، و، ة) — مناسب لتحديد شكل الحرف أو نقش الخط الخارجي. الخارجي والداخلي: كل حفرة كونتور مقفول لوحده — مناسب للتفريغ.</p>
+    </div>
   </section>
 
   <section class="card">
@@ -980,12 +988,15 @@ async function outlineGeometryOnce(text, o, padFactor) {
     const mm = pts.map(function (p) { return [p[0] / pxPerMm, (H - p[1]) / pxPerMm]; });
     loops.push(mm);
   }
-  const polys = orientLoops(loops);
+  let polys = orientLoops(loops);
+  const holesTotal = polys.filter(function (p) { return p.depth % 2 === 1; }).length;
+  if (o.outerOnly) polys = polys.filter(function (p) { return p.depth % 2 === 0; });
   for (let i = 0; i < polys.length; i++) delete polys[i].depth;
   const box = normalizeToOrigin(polys);
   return {
     mode: "outline", polys: polys, widthMm: box.w, heightMm: box.h,
-    pxPerMm: pxPerMm, raster: [W, H], contours: polys.length, clipped: clipped
+    pxPerMm: pxPerMm, raster: [W, H], contours: polys.length, clipped: clipped,
+    holes: o.outerOnly ? 0 : holesTotal
   };
 }
 
@@ -1124,6 +1135,7 @@ const S = {
   lineMm: 30,
   autoLine: true,
   align: "center",
+  edges: "both",
   dxf: "2000",
   grid: true
 };
@@ -1239,6 +1251,7 @@ async function recompute() {
       letterSpacingMm: S.letterMm,
       lineSpacingMm: Math.max(S.sizeMm * 0.9, S.lineMm),
       align: S.align,
+      outerOnly: S.edges === "outer",
       masar: MASAR,
       masarFont: MASAR_FONT,
       hershey: HERSHEY
@@ -1408,6 +1421,9 @@ function syncControls() {
   $("#dxfVer").value = S.dxf;
   $("#gridChk").checked = S.grid;
   $$("#alignSeg button").forEach(function (b) { b.classList.toggle("on", b.dataset.v === S.align); });
+  $$("#edgeSeg button").forEach(function (b) { b.classList.toggle("on", b.dataset.v === (S.edges || "both")); });
+  const edgeBox = $("#edgeBox");
+  if (edgeBox) edgeBox.style.display = S.mode === "outline" ? "" : "none";
   $("#modeNote").textContent = S.mode === "stroke"
     ? "الخط الواحد: مسار واحد يمشي على كل حرف — أسرع وأنظف للنقش بالليزر."
     : "الحدود: مسار على حدود الحرف (خارجي وداخلي) — للحفر المفرّغ أو التحديد.";
@@ -1476,6 +1492,14 @@ function wire() {
   $$("#alignSeg button").forEach(function (b) {
     b.addEventListener("click", function () {
       S.align = b.dataset.v; saveState(); syncControls(); schedule();
+    });
+  });
+  $$("#edgeSeg button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      S.edges = b.dataset.v;
+      saveState();
+      syncControls();
+      schedule();
     });
   });
   $("#btnDxf").addEventListener("click", doDxf);
