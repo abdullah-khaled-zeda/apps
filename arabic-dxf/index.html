@@ -1003,13 +1003,17 @@ async function outlineGeometryOnce(text, o, padFactor) {
     const it = info[n];
     g.font = '400 ' + emDraw + 'px "' + fam + '"';
     g.direction = it.rtl ? "rtl" : "ltr";
-    try { g.letterSpacing = (it.rtl ? 0 : o.letterSpacingMm * pxPerMm) + "px"; } catch (e) { }
+    const spacingPx = (it.rtl ? 0 : o.letterSpacingMm * pxPerMm);
+    try { g.letterSpacing = spacingPx + "px"; } catch (e) { }
     const wpx = (it.wpx / K) * pxPerMm;
     const blockPx = blockWmm * pxPerMm;
     let cx = padMm * pxPerMm + blockPx / 2;
     if (o.align === "left") cx = padMm * pxPerMm + wpx / 2;
     else if (o.align === "right") cx = padMm * pxPerMm + blockPx - wpx / 2;
-    g.fillText(it.line, cx, baseY + n * lineMm * pxPerMm);
+    const lineY = baseY + n * lineMm * pxPerMm;
+    let done = false;
+    try { done = drawLinePunctClamped(g, it, fam, emDraw, lineY, cx, spacingPx); } catch (e) { done = false; }
+    if (!done) { g.textAlign = "center"; g.fillText(it.line, cx, lineY); }
   }
   const data = g.getImageData(0, 0, W, H).data;
   const alpha = new Uint8Array(W * H);
@@ -1043,6 +1047,134 @@ async function outlineGeometryOnce(text, o, padFactor) {
     pxPerMm: pxPerMm, raster: [W, H], contours: polys.length, clipped: clipped,
     holes: o.outerOnly ? 0 : holesTotal
   };
+}
+
+/* ------------------------- ضبط ارتفاع علامات الترقيم ------------------------- */
+/* العلامات (/ - . : ، إلخ) بتترسم في الخط بارتفاع أكبر من الأرقام، فبندزّلها
+   لنفس ارتفاع الحروف/الأرقام في نفس السطر، وبتحافظ على ميلها وشكلها. */
+const PUNCT_SET = "/\\-_–—,،;؛:.!?؟()[]{}«»\"'|+=<>*&%#@~^`\u060C\u061B\u061F";
+function isPunctChar(ch) { return ch.length === 1 && PUNCT_SET.indexOf(ch) >= 0; }
+
+/* تصنيف الحروف لترتيب السطر: عربي / لاتيني / أرقام / علامات / مسافات */
+function charClass(ch) {
+  if (/[0-9\u0660-\u0669\u06F0-\u06F9]/.test(ch)) return "N";
+  if (/[A-Za-z\u00C0-\u024F\u0370-\u03FF]/.test(ch)) return "L";
+  if (/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/.test(ch)) return "R";
+  if (isPunctChar(ch)) return "P";
+  return "S";
+}
+
+function buildItems(line) {
+  const items = [];
+  let cur = null;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i], c = charClass(ch);
+    if (!cur || cur.cls !== c) { cur = { cls: c, text: "" }; items.push(cur); }
+    cur.text += ch;
+  }
+  return items;
+}
+
+/* تجميع الأرقام/اللاتيني مع العلامات اللي بينهم في جزيرة واحدة بتترسم من الشمال لليمين */
+function buildDisplayItems(items) {
+  const disp = [];
+  let i = 0;
+  while (i < items.length) {
+    const it = items[i];
+    if (it.cls === "N" || it.cls === "L") {
+      let j = i, last = i;
+      while (j + 1 < items.length && /[NLPXS]/.test(items[j + 1].cls)) {
+        j++;
+        if (items[j].cls === "N" || items[j].cls === "L") last = j;
+      }
+      disp.push({ kind: "island", items: items.slice(i, last + 1), cls: "I" });
+      i = last + 1;
+    } else {
+      disp.push({ kind: "single", items: [it], cls: it.cls });
+      i++;
+    }
+  }
+  return disp;
+}
+
+/* بترجع true لو رسمت السطر بنفسها (فيه علامات اتظبطت) */
+function drawLinePunctClamped(g, it, fam, emPx, baseY, cx) {
+  const line = it.line;
+  const items = buildItems(line);
+  let hasP = false, hasInk = false;
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].cls === "P") hasP = true;
+    if (items[i].cls === "N" || items[i].cls === "L" || items[i].cls === "R") hasInk = true;
+  }
+  if (!hasP || !hasInk) return false;
+  const disp = buildDisplayItems(items);
+  g.textAlign = "left";
+  g.textBaseline = "alphabetic";
+  let bandTop = Infinity, bandBot = -Infinity;
+  for (let i = 0; i < disp.length; i++) {
+    const d = disp[i];
+    d.width = 0;
+    for (let k = 0; k < d.items.length; k++) {
+      const s = d.items[k];
+      g.direction = s.cls === "R" ? "rtl" : "ltr";
+      const mm = g.measureText(s.text);
+      s.w = mm.width;
+      s.asc = isFinite(mm.actualBoundingBoxAscent) ? mm.actualBoundingBoxAscent : 0;
+      s.desc = isFinite(mm.actualBoundingBoxDescent) ? mm.actualBoundingBoxDescent : 0;
+      d.width += s.w;
+      if (s.cls === "N" || s.cls === "L" || s.cls === "R") {
+        bandTop = Math.min(bandTop, baseY - s.asc);
+        bandBot = Math.max(bandBot, baseY + s.desc);
+      }
+    }
+  }
+  if (!(bandBot > bandTop)) return false;
+  const hB = bandBot - bandTop;
+  let totalW = 0;
+  for (let i = 0; i < disp.length; i++) totalW += disp[i].width;
+  if (!(totalW > 0)) return false;
+  // اتجاه السطر: أول حرف قوي عربي => من اليمين لليسار
+  let baseRtl = false;
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].cls === "R") { baseRtl = true; break; }
+    if (items[i].cls === "L") { baseRtl = false; break; }
+  }
+  if (baseRtl) {
+    let right = cx + totalW / 2;
+    for (let i = 0; i < disp.length; i++) {
+      const d = disp[i];
+      let x = right - d.width;
+      right = x;
+      for (let k = 0; k < d.items.length; k++) { d.items[k].x = x; x += d.items[k].w; }
+    }
+  } else {
+    let left = cx - totalW / 2;
+    for (let i = 0; i < disp.length; i++) {
+      const d = disp[i];
+      let x = left;
+      left += d.width;
+      for (let k = 0; k < d.items.length; k++) { d.items[k].x = x; x += d.items[k].w; }
+    }
+  }
+  for (let i = 0; i < items.length; i++) {
+    const s = items[i];
+    const hP = s.asc + s.desc;
+    if (s.cls === "P" && hP > hB * 1.02) {
+      const sc = hB / hP;                      // تصغير بنفس النسبة: الميل والشكل زي ما هما
+      g.save();
+      g.translate(s.x + s.w / 2, bandTop + s.asc * sc);
+      g.scale(sc, sc);
+      g.textAlign = "center";
+      g.direction = "ltr";
+      g.fillText(s.text, 0, 0);
+      g.restore();
+      g.textAlign = "left";
+    } else {
+      g.direction = s.cls === "R" ? "rtl" : "ltr";
+      g.fillText(s.text, s.x, baseY);
+    }
+  }
+  return true;
 }
 
 /* ------------------------- وضع الخط الواحد ------------------------- */
@@ -1086,7 +1218,11 @@ function splitRuns(line, digitStyle) {
   let cur = null;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
-    const kind = digitStyle && /[0-9\u0660-\u0669\/]/.test(ch) ? "num" : (/[A-Za-z]/.test(ch) ? "la" : "ar");
+    let kind;
+    if (digitStyle && /[0-9\u0660-\u0669\/]/.test(ch)) kind = "num";
+    else if (/[A-Za-z]/.test(ch)) kind = "la";
+    else if (isPunctChar(ch)) kind = "p";
+    else kind = "ar";
     if (!cur || cur.kind !== kind) { cur = { kind: kind, text: "" }; runs.push(cur); }
     cur.text += ch;
   }
@@ -1113,6 +1249,10 @@ function strokeGeometry(text, o) {
         const res = masar.layout(r.text, { size: o.sizeMm, raw: true, dots: "square" });
         return { strokes: res.strokes, width: res.width };
       }
+      if (r.kind === "p") {
+        const res = masar.layout(r.text, { size: o.sizeMm, raw: true, dots: "square" });
+        return { strokes: res.strokes, width: res.width, punct: true };
+      }
       if (r.kind === "num" && o.naqsh) return naqshRun(r.text, o);
       if (!o.hershey) {
         for (let i = 0; i < r.text.length; i++) if (r.text[i].trim()) missing[r.text[i]] = 1;
@@ -1126,13 +1266,50 @@ function strokeGeometry(text, o) {
     let x = 0;
     if (o.align === "center") x = -total / 2;
     else if (o.align === "left") x = -total;
+    const lineItems = [];
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
+      const polys = [];
       for (let s = 0; s < it.strokes.length; s++) {
-        const polys = pathToPoints(it.strokes[s].path, k, x, yBase, sx);
-        for (let p = 0; p < polys.length; p++) out.push({ pts: polys[p], closed: false });
+        const pp = pathToPoints(it.strokes[s].path, k, x, yBase, sx);
+        for (let p = 0; p < pp.length; p++) polys.push(pp[p]);
       }
+      lineItems.push({ punct: !!it.punct, polys: polys });
       x += it.width + o.letterSpacingMm;
+    }
+    // ارتفاع الحروف/الأرقام في السطر: العلامات بتتظبط عليه
+    let yMax = -Infinity, yMin = Infinity;
+    for (let i = 0; i < lineItems.length; i++) {
+      if (lineItems[i].punct) continue;
+      const ps = lineItems[i].polys;
+      for (let a = 0; a < ps.length; a++) for (let b = 0; b < ps[a].length; b++) {
+        const y = ps[a][b][1];
+        if (y > yMax) yMax = y;
+        if (y < yMin) yMin = y;
+      }
+    }
+    const bandH = yMax - yMin;
+    for (let i = 0; i < lineItems.length; i++) {
+      const li = lineItems[i];
+      let polys = li.polys;
+      if (li.punct && bandH > 0 && polys.length) {
+        let pMax = -Infinity, pMin = Infinity, cxs = 0, nn = 0;
+        for (let a = 0; a < polys.length; a++) for (let b = 0; b < polys[a].length; b++) {
+          const p = polys[a][b];
+          if (p[1] > pMax) pMax = p[1];
+          if (p[1] < pMin) pMin = p[1];
+          cxs += p[0]; nn++;
+        }
+        const h = pMax - pMin;
+        if (h > bandH * 1.02 && h > 0) {
+          const sc = bandH / h;
+          const ccx = cxs / Math.max(1, nn);
+          polys = polys.map(function (pl) {
+            return pl.map(function (p) { return [ccx + (p[0] - ccx) * sc, yMax + (p[1] - pMax) * sc]; });
+          });
+        }
+      }
+      for (let a = 0; a < polys.length; a++) out.push({ pts: polys[a], closed: false });
     }
     yBase -= o.lineSpacingMm;
   }
