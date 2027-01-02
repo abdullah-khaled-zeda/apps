@@ -1,6 +1,6 @@
 /* كتابة عربية ← DXF — Service Worker
    يخزّن الصفحة كاملة (الخطوط والتطبيق داخلها) عشان تشتغل أوفلاين بعد أول فتحة. */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = 'arabic-dxf-' + VERSION;
 const SHELL = ['./', './index.html', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
