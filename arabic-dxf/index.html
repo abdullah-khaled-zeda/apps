@@ -1597,6 +1597,8 @@ async function recompute() {
       opt.css = f.css;
       g = await outlineGeometry(text, opt);
     }
+    // المرايا قبل المقاس، عشان التوسيط في الإطار يتم على الشكل النهائي
+    if (S.mirror) mirrorGeom(g);
     // المقاس: الارتفاع الحقيقي للرسمة أو المقاس الكلي
     if (S.sizeMode === "total") {
       const f = Math.min(S.totalW / Math.max(0.01, g.widthMm), S.totalH / Math.max(0.01, g.heightMm));
@@ -1607,7 +1609,6 @@ async function recompute() {
       scaleGeom(g, S.sizeMm / Math.max(0.01, g.heightMm));
       normalizeToOrigin(g.polys);
     }
-    if (S.mirror) mirrorGeom(g);
     geom = g;
     renderPreview(g);
     renderStats(g);
